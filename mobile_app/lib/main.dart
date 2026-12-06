@@ -1,5 +1,8 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'screens/settings_screen.dart';
+import 'screens/music_screen.dart';
 import 'services/vesta_service.dart';
 
 
@@ -92,6 +95,15 @@ class _MainScreenState extends State<MainScreen> {
   }
 }
 
+// Reads numeric values from the currently configured sensor API (mock or real).
+// Missing/offline data is displayed as unavailable, not as a fake reading.
+String sensorDisplay(VestaService service, String field, String unit) {
+  if (!service.connected) return '--';
+  final value = service.sensorData?[field];
+  if (value is! num || !value.isFinite) return '--';
+  return '$value$unit';
+}
+
 class HomeScreen extends StatelessWidget {
   const HomeScreen({super.key});
 
@@ -99,9 +111,11 @@ class HomeScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     const Color backgroundColor = Color(0xFF08111F);
     const Color cardColor = Color(0xFF111D2E);
-    const Color blueColor = Color(0xFF4DA3FF);
+    final service = VestaService.instance;
 
-    return Scaffold(
+    return AnimatedBuilder(
+      animation: service,
+      builder: (context, _) => Scaffold(
       backgroundColor: backgroundColor,
       body: SafeArea(
         child: SingleChildScrollView(
@@ -141,21 +155,28 @@ class HomeScreen extends StatelessWidget {
                       vertical: 7,
                     ),
                     decoration: BoxDecoration(
-                      color: Colors.green.withOpacity(0.15),
+                      color: (service.connected ? Colors.green : Colors.grey)
+                          .withOpacity(0.15),
                       borderRadius: BorderRadius.circular(20),
                     ),
-                    child: const Row(
+                    child: Row(
                       children: [
                         Icon(
                           Icons.circle,
-                          color: Colors.greenAccent,
+                          color: service.connected
+                              ? Colors.greenAccent
+                              : Colors.grey,
                           size: 9,
                         ),
-                        SizedBox(width: 7),
+                        const SizedBox(width: 7),
                         Text(
-                          'Connected',
+                          service.checking
+                              ? 'Checking...'
+                              : service.connected ? 'Connected' : 'Offline',
                           style: TextStyle(
-                            color: Colors.greenAccent,
+                            color: service.connected
+                                ? Colors.greenAccent
+                                : Colors.white70,
                             fontSize: 13,
                             fontWeight: FontWeight.w600,
                           ),
@@ -177,6 +198,12 @@ class HomeScreen extends StatelessWidget {
                 ),
               ),
 
+              const SizedBox(height: 8),
+              if (service.connected && service.simulationMode)
+                const Text(
+                  'REPLAY MODE · Simulated sensor readings',
+                  style: TextStyle(fontSize: 11, color: Colors.amberAccent),
+                ),
               const SizedBox(height: 14),
 
               // Overview Cards
@@ -184,110 +211,29 @@ class HomeScreen extends StatelessWidget {
                 children: [
                   Expanded(
                     child: _buildInfoCard(
-                      icon: Icons.people_alt_rounded,
-                      title: 'Students',
-                      value: '23',
-                      unit: 'Detected',
-                      iconColor: blueColor,
-                      cardColor: cardColor,
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: _buildInfoCard(
                       icon: Icons.thermostat_rounded,
                       title: 'Temperature',
-                      value: '24°C',
+                      value: sensorDisplay(service, 'temperature', '°C'),
                       unit: 'Room',
                       iconColor: Colors.orangeAccent,
                       cardColor: cardColor,
                     ),
                   ),
-                ],
-              ),
-
-              const SizedBox(height: 12),
-
-              Row(
-                children: [
+                  const SizedBox(width: 12),
                   Expanded(
                     child: _buildInfoCard(
                       icon: Icons.water_drop_rounded,
                       title: 'Humidity',
-                      value: '52%',
+                      value: sensorDisplay(service, 'humidity', '%'),
                       unit: 'Normal',
                       iconColor: Colors.lightBlueAccent,
                       cardColor: cardColor,
                     ),
                   ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: _buildInfoCard(
-                      icon: Icons.light_mode_rounded,
-                      title: 'Light Level',
-                      value: '420',
-                      unit: 'lux',
-                      iconColor: Colors.amberAccent,
-                      cardColor: cardColor,
-                    ),
-                  ),
                 ],
               ),
 
               const SizedBox(height: 28),
-
-              // Occupancy
-              const Text(
-                'Classroom Occupancy',
-                style: TextStyle(
-                  color: Colors.white,
-                  fontSize: 19,
-                  fontWeight: FontWeight.bold,
-                ),
-              ),
-
-              const SizedBox(height: 5),
-
-              const Text(
-                'Student distribution by zone',
-                style: TextStyle(
-                  color: Colors.white54,
-                  fontSize: 13,
-                ),
-              ),
-
-              const SizedBox(height: 14),
-
-              Row(
-                children: [
-                  Expanded(
-                    child: _buildZoneCard(
-                      zone: 'LEFT',
-                      count: '7',
-                      color: Colors.blueAccent,
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: _buildZoneCard(
-                      zone: 'CENTER',
-                      count: '10',
-                      color: Colors.greenAccent,
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: _buildZoneCard(
-                      zone: 'RIGHT',
-                      count: '6',
-                      color: Colors.redAccent,
-                    ),
-                  ),
-                ],
-              ),
-
-              const SizedBox(height: 28),
-
               // System Status
               const Text(
                 'System Status',
@@ -307,30 +253,30 @@ class HomeScreen extends StatelessWidget {
                   color: cardColor,
                   borderRadius: BorderRadius.circular(18),
                 ),
-                child: const Column(
+                child: Column(
                   children: [
                     _SystemStatusRow(
                       icon: Icons.memory_rounded,
-                      name: 'Raspberry Pi',
-                      status: 'Online',
+                      name: 'Sensor API',
+                      status: service.connected && service.sensorData != null
+                          ? 'Online' : 'Unavailable',
                     ),
-                    Divider(
-                      color: Colors.white10,
-                      height: 25,
-                    ),
+                    const Divider(color: Colors.white10, height: 25),
                     _SystemStatusRow(
                       icon: Icons.sensors_rounded,
-                      name: 'Sensors',
-                      status: 'Online',
+                      name: 'Temperature / Humidity',
+                      status: service.connected &&
+                              service.sensorData?['temperature'] is num &&
+                              service.sensorData?['humidity'] is num
+                          ? 'Available' : 'Unavailable',
                     ),
-                    Divider(
-                      color: Colors.white10,
-                      height: 25,
-                    ),
+                    const Divider(color: Colors.white10, height: 25),
                     _SystemStatusRow(
                       icon: Icons.wifi_rounded,
-                      name: 'Network',
-                      status: 'Connected',
+                      name: 'API Connection',
+                      status: service.checking
+                          ? 'Checking' : service.connected
+                              ? 'Connected' : 'Disconnected',
                     ),
                   ],
                 ),
@@ -341,6 +287,7 @@ class HomeScreen extends StatelessWidget {
           ),
         ),
       ),
+    ),
     );
   }
 
@@ -396,62 +343,6 @@ class HomeScreen extends StatelessWidget {
     );
   }
 
-  Widget _buildZoneCard({
-    required String zone,
-    required String count,
-    required Color color,
-  }) {
-    return Container(
-      padding: const EdgeInsets.symmetric(
-        vertical: 18,
-        horizontal: 8,
-      ),
-      decoration: BoxDecoration(
-        color: const Color(0xFF111D2E),
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(
-          color: color.withOpacity(0.35),
-        ),
-      ),
-      child: Column(
-        children: [
-          Container(
-            width: 10,
-            height: 10,
-            decoration: BoxDecoration(
-              color: color,
-              shape: BoxShape.circle,
-            ),
-          ),
-          const SizedBox(height: 9),
-          Text(
-            zone,
-            style: const TextStyle(
-              color: Colors.white54,
-              fontSize: 11,
-              fontWeight: FontWeight.w600,
-            ),
-          ),
-          const SizedBox(height: 5),
-          Text(
-            count,
-            style: const TextStyle(
-              color: Colors.white,
-              fontSize: 24,
-              fontWeight: FontWeight.bold,
-            ),
-          ),
-          const Text(
-            'Students',
-            style: TextStyle(
-              color: Colors.white38,
-              fontSize: 10,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
 }
 
 class _SystemStatusRow extends StatelessWidget {
@@ -467,6 +358,8 @@ class _SystemStatusRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final ok = status == 'Online' ||
+        status == 'Connected' || status == 'Available';
     return Row(
       children: [
         Container(
@@ -492,16 +385,16 @@ class _SystemStatusRow extends StatelessWidget {
             ),
           ),
         ),
-        const Icon(
+        Icon(
           Icons.circle,
-          color: Colors.greenAccent,
+          color: ok ? Colors.greenAccent : Colors.grey,
           size: 8,
         ),
         const SizedBox(width: 6),
         Text(
           status,
-          style: const TextStyle(
-            color: Colors.greenAccent,
+          style: TextStyle(
+            color: ok ? Colors.greenAccent : Colors.white70,
             fontSize: 12,
           ),
         ),
@@ -522,22 +415,54 @@ class _DeviceControlScreenState extends State<DeviceControlScreen> {
   bool smartBulb = true;
 
   double leftBrightness = 70;
-  double centerBrightness = 80;
   double rightBrightness = 65;
 
   // These are initial UI values, NOT verified hardware readings.
   // Confirmed values are retained for rollback if POST fails.
   double _confirmedLeftBrightness = 70;
-  double _confirmedCenterBrightness = 80;
   double _confirmedRightBrightness = 65;
 
   bool _lightingBusy = false;
+  bool _hasLiveLighting = false;
+
+  @override
+  void initState() {
+    super.initState();
+    VestaService.instance.addListener(_syncLighting);
+    _syncLighting();
+  }
+
+  @override
+  void dispose() {
+    VestaService.instance.removeListener(_syncLighting);
+    super.dispose();
+  }
+
+  void _syncLighting() {
+    if (_lightingBusy || !mounted) return;
+    final lighting = VestaService.instance.lightingData;
+    if (lighting == null) {
+      if (_hasLiveLighting) setState(() => _hasLiveLighting = false);
+      return;
+    }
+    final zones = lighting['zones'];
+    if (zones is! Map) return;
+    setState(() {
+      _hasLiveLighting = true;
+      automaticMode = lighting['automatic'] == true;
+      smartBulb = lighting['on'] == true;
+      leftBrightness = (zones['left'] as num? ?? 0).toDouble();
+      rightBrightness = (zones['right'] as num? ?? 0).toDouble();
+      _confirmedLeftBrightness = leftBrightness;
+      _confirmedRightBrightness = rightBrightness;
+    });
+  }
   String? _lightingFeedback;
   bool _lightingError = false;
 
   Future<void> _sendLighting({
     required Future<void> Function() request,
-    required VoidCallback onSuccess,
+    VoidCallback? onSuccess,
     VoidCallback? onFailure,
     required String successMessage,
   }) async {
@@ -553,7 +478,7 @@ class _DeviceControlScreenState extends State<DeviceControlScreen> {
       await request();
       if (!mounted) return;
       setState(() {
-        onSuccess();
+        onSuccess?.call();
         _lightingFeedback = successMessage;
         _lightingError = false;
       });
@@ -567,6 +492,8 @@ class _DeviceControlScreenState extends State<DeviceControlScreen> {
     } finally {
       if (mounted) {
         setState(() => _lightingBusy = false);
+        // Do not immediately overwrite optimistic UI with stale pre-tick values.
+        // VESTA applies accepted commands on its next engine tick.
       }
     }
   }
@@ -582,9 +509,6 @@ class _DeviceControlScreenState extends State<DeviceControlScreen> {
           case 'left':
             _confirmedLeftBrightness = value;
             break;
-          case 'center':
-            _confirmedCenterBrightness = value;
-            break;
           case 'right':
             _confirmedRightBrightness = value;
             break;
@@ -595,16 +519,33 @@ class _DeviceControlScreenState extends State<DeviceControlScreen> {
           case 'left':
             leftBrightness = _confirmedLeftBrightness;
             break;
-          case 'center':
-            centerBrightness = _confirmedCenterBrightness;
-            break;
           case 'right':
             rightBrightness = _confirmedRightBrightness;
             break;
         }
       },
-      successMessage: 'Brightness command sent: $zone = ${value.round()}%',
+      successMessage: 'Brightness command sent: ${zone == 'left' ? 'First Zone' : 'Second Zone'} = ${value.round()}%',
     );
+  }
+
+  bool _sendingAnnouncement = false;
+
+  Future<void> _sendAnnouncement() async {
+    if (_sendingAnnouncement) return;
+    final message = selectedAnnouncement;
+    setState(() => _sendingAnnouncement = true);
+    String feedback;
+    try {
+      await VestaService.instance.sendAnnouncement(message);
+      feedback = 'Announcement accepted: $message';
+    } on TimeoutException {
+      feedback = 'No reply from VESTA. Playback is unconfirmed.';
+    } catch (error) {
+      feedback = 'Announcement unconfirmed: $error';
+    }
+    if (!mounted) return;
+    setState(() => _sendingAnnouncement = false);
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(feedback)));
   }
 
   String selectedAnnouncement = 'Class will begin shortly';
@@ -654,16 +595,17 @@ class _DeviceControlScreenState extends State<DeviceControlScreen> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   const Text(
-                    'Lighting API: POST /api/lighting',
+                    'Lighting API: /lights/zone · /lights/auto',
                     style: TextStyle(fontSize: 12, color: Colors.white70),
                   ),
                   const SizedBox(height: 7),
                   Text(
                     _lightingFeedback ??
                         (VestaService.instance.ip.isEmpty
-                            ? 'Configure Raspberry Pi IP in Settings first.'
-                            : 'Ready to send lighting commands. ' 
-                              'Initial slider values are not live hardware readings.'),
+                            ? 'Configure backend IP and key in Settings first.'
+                            : _hasLiveLighting
+                                ? 'Backend lighting state (simulation in replay mode).'
+                                : 'Waiting for live backend lighting status.'),
                     style: TextStyle(
                       fontSize: 12,
                       color: _lightingError
@@ -699,22 +641,22 @@ class _DeviceControlScreenState extends State<DeviceControlScreen> {
                 ),
                 subtitle: Text(
                   automaticMode
-                      ? 'VESTA controls lighting automatically'
-                      : 'Manual lighting control enabled',
+                      ? 'VESTA rule engine controls lighting'
+                      : 'Manual override (expires after 10 minutes by default)',
                   style: const TextStyle(
                     color: Colors.white54,
                   ),
                 ),
                 value: automaticMode,
-                onChanged: _lightingBusy
+                onChanged: (_lightingBusy || !_hasLiveLighting)
                     ? null
                     : (value) => _sendLighting(
                           request: () => VestaService.instance
                               .setLightingMode(value),
                           onSuccess: () => automaticMode = value,
                           successMessage: value
-                              ? 'Automatic lighting command accepted.'
-                              : 'Manual lighting command accepted.',
+                              ? 'Automatic mode requested; overrides released.'
+                              : 'Manual override requested (10-minute default).',
                         ),
               ),
             ),
@@ -722,7 +664,7 @@ class _DeviceControlScreenState extends State<DeviceControlScreen> {
             const SizedBox(height: 20),
 
             // SMART BULB
-            _sectionTitle('Smart Bulb'),
+            _sectionTitle('All Room Lights'),
 
             const SizedBox(height: 12),
 
@@ -739,7 +681,7 @@ class _DeviceControlScreenState extends State<DeviceControlScreen> {
                   const SizedBox(width: 14),
                   const Expanded(
                     child: Text(
-                      'Main Classroom Light',
+                      'Both Classroom Lights',
                       style: TextStyle(
                         fontWeight: FontWeight.bold,
                       ),
@@ -747,7 +689,7 @@ class _DeviceControlScreenState extends State<DeviceControlScreen> {
                   ),
                   Switch(
                     value: smartBulb,
-                    onChanged: (_lightingBusy || automaticMode)
+                    onChanged: (_lightingBusy || automaticMode || !_hasLiveLighting)
                         ? null
                         : (value) => _sendLighting(
                               request: () => VestaService.instance
@@ -770,7 +712,8 @@ class _DeviceControlScreenState extends State<DeviceControlScreen> {
             const SizedBox(height: 12),
 
             _brightnessControl(
-              'Left Zone',
+              'First Zone',
+              'left',
               leftBrightness,
               (value) {
                 setState(() {
@@ -781,18 +724,8 @@ class _DeviceControlScreenState extends State<DeviceControlScreen> {
             ),
 
             _brightnessControl(
-              'Center Zone',
-              centerBrightness,
-              (value) {
-                setState(() {
-                  centerBrightness = value;
-                });
-              },
-              (value) => _sendZoneBrightness('center', value),
-            ),
-
-            _brightnessControl(
-              'Right Zone',
+              'Second Zone',
+              'right',
               rightBrightness,
               (value) {
                 setState(() {
@@ -801,6 +734,19 @@ class _DeviceControlScreenState extends State<DeviceControlScreen> {
               },
               (value) => _sendZoneBrightness('right', value),
             ),
+
+            const SizedBox(height: 25),
+
+            // CURTAIN CONTROL (isolated from existing lighting controls)
+            _FanControlCard(key: ValueKey([
+              VestaService.instance.ip,
+              VestaService.instance.port,
+              VestaService.instance.apiKey,
+            ].join('|'))),
+            const SizedBox(height: 25),
+            const CurtainControlCard(),
+            const SizedBox(height: 25),
+            const DoorControlCard(),
 
             const SizedBox(height: 25),
 
@@ -841,16 +787,8 @@ class _DeviceControlScreenState extends State<DeviceControlScreen> {
                     width: double.infinity,
                     child: ElevatedButton.icon(
                       icon: const Icon(Icons.campaign_outlined),
-                      label: const Text('Send Announcement'),
-                      onPressed: () {
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          SnackBar(
-                            content: Text(
-                              'Mock announcement: $selectedAnnouncement',
-                            ),
-                          ),
-                        );
-                      },
+                      label: Text(_sendingAnnouncement ? 'Sending…' : 'Send Announcement'),
+                      onPressed: _sendingAnnouncement ? null : _sendAnnouncement,
                     ),
                   ),
                 ],
@@ -872,8 +810,42 @@ class _DeviceControlScreenState extends State<DeviceControlScreen> {
     );
   }
 
+  static const _bulbColors = {
+    'White': '#FFFFFF',
+    'Warm white': '#FFD6A5',
+    'Red': '#FF0000',
+    'Green': '#00FF00',
+    'Blue': '#0000FF',
+    'Purple': '#800080',
+  };
+
+  Widget _colorControl(String zone, String title) {
+    final lighting = VestaService.instance.lightingData;
+    final colors = lighting?['colors'];
+    final reported = colors is Map ? colors[zone] : null;
+    final enabled = lighting != null && !automaticMode && !_lightingBusy;
+    return Wrap(
+      spacing: 8,
+      alignment: WrapAlignment.start,
+      children: [
+        for (final option in _bulbColors.entries)
+          ChoiceChip(
+            label: Text(option.key),
+            selected: reported is String && reported.toUpperCase() == option.value,
+            onSelected: enabled
+                ? (_) => _sendLighting(
+                      request: () => VestaService.instance.setZoneColor(zone, option.value),
+                      successMessage: '$title: ${option.key} command accepted.',
+                    )
+                : null,
+          ),
+      ],
+    );
+  }
+
   Widget _brightnessControl(
     String title,
+    String zone,
     double value,
     ValueChanged<double> onChanged,
     ValueChanged<double> onChangeEnd,
@@ -907,13 +879,18 @@ class _DeviceControlScreenState extends State<DeviceControlScreen> {
             value: value,
             min: 0,
             max: 100,
-            onChanged: (automaticMode || _lightingBusy)
+            onChanged: (automaticMode || _lightingBusy || !_hasLiveLighting)
                 ? null
                 : onChanged,
-            onChangeEnd: (automaticMode || _lightingBusy)
+            onChangeEnd: (automaticMode || _lightingBusy || !_hasLiveLighting)
                 ? null
                 : onChangeEnd,
           ),
+          const Align(
+            alignment: Alignment.centerLeft,
+            child: Text('Bulb color'),
+          ),
+          _colorControl(zone, title),
         ],
       ),
     );
@@ -927,206 +904,461 @@ class _DeviceControlScreenState extends State<DeviceControlScreen> {
   }
 }
 
-class MusicScreen extends StatefulWidget {
-  const MusicScreen({super.key});
+
+// Curtain control lives on the existing Controls tab. No new screen/router needed.
+class _FanControlCard extends StatefulWidget {
+  const _FanControlCard({required super.key});
 
   @override
-  State<MusicScreen> createState() => _MusicScreenState();
+  State<_FanControlCard> createState() => _FanControlCardState();
 }
 
-class _MusicScreenState extends State<MusicScreen> {
-  bool isPlaying = false;
+class _FanControlCardState extends State<_FanControlCard> {
+  Timer? _timer;
+  int? _power;
+  int? _draft;
+  int _resumePower = 50;
+  int _revision = 0;
+  bool _reading = false;
+  bool _sending = false;
+  bool _unavailable = false;
+  String? _message;
 
-  double volume = 75;
-  double progress = 35;
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_refresh());
+    _timer = Timer.periodic(const Duration(seconds: 5), (_) => _refresh());
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
+  }
+
+  Future<void> _refresh() async {
+    if (_reading || _sending || _draft != null) return;
+    final revision = _revision;
+    _reading = true;
+    try {
+      final power = await VestaService.instance.fetchFanPower();
+      if (!mounted || revision != _revision || _draft != null) return;
+      setState(() {
+        _power = power;
+        if (power > 0) _resumePower = power;
+        _unavailable = false;
+      });
+    } catch (_) {
+      if (mounted && revision == _revision && _draft == null) {
+        setState(() {
+          _power = null;
+          _unavailable = true;
+        });
+      }
+    } finally {
+      _reading = false;
+    }
+  }
+
+  Future<void> _send(int power) async {
+    if (_sending || _power == null) return;
+    _revision++;
+    setState(() {
+      _draft = null;
+      _sending = true;
+      _message = 'Sending…';
+    });
+    try {
+      await VestaService.instance.setFanPower(power);
+      if (mounted) setState(() => _message = 'Command accepted');
+    } catch (_) {
+      if (mounted) setState(() => _message = 'Command unconfirmed');
+    } finally {
+      if (mounted) {
+        setState(() {
+          _sending = false;
+          _power = null;
+        });
+        await _refresh();
+      }
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
-    return SafeArea(
-      child: SingleChildScrollView(
-        padding: const EdgeInsets.all(20),
+    final enabled = _power != null && !_sending;
+    final shown = _draft ?? _power;
+    final status = _power == null
+        ? (_unavailable ? 'Unavailable' : 'Checking status…')
+        : (_power == 0 ? 'Off' : 'On');
+    return Card(
+      color: const Color(0xFF111D2E),
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: const Text('Classroom Fan'),
+            subtitle: Text(status),
+            value: (_power ?? 0) > 0,
+            onChanged: enabled && _draft == null
+                ? (on) => _send(on ? _resumePower : 0)
+                : null,
+          ),
+          Text(shown == null ? 'Power: —' : 'Power: $shown%'),
+          Slider(
+            value: (shown ?? 0).toDouble(),
+            min: 0,
+            max: 100,
+            divisions: 100,
+            onChanged: enabled
+                ? (value) => setState(() => _draft = value.round())
+                : null,
+            onChangeEnd: enabled ? (value) => _send(value.round()) : null,
+          ),
+          if (_message != null) Text(_message!),
+        ]),
+      ),
+    );
+  }
+}
+
+class DoorControlCard extends StatefulWidget {
+  const DoorControlCard({super.key});
+
+  @override
+  State<DoorControlCard> createState() => _DoorControlCardState();
+}
+
+class _DoorControlCardState extends State<DoorControlCard> {
+  String _state = 'unknown';
+  String? _feedback;
+  String? _statusError;
+  bool _reading = false;
+  bool _sending = false;
+  Timer? _timer;
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_refresh());
+    _timer = Timer.periodic(const Duration(seconds: 5), (_) => _refresh());
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
+  }
+
+  Future<void> _refresh() async {
+    if (_reading || _sending) return;
+    setState(() => _reading = true);
+    try {
+      final state = await VestaService.instance.fetchDoorState();
+      if (mounted) setState(() {
+        _state = state;
+        _statusError = null;
+      });
+    } catch (e) {
+      if (mounted) setState(() {
+        _state = 'unknown';
+        _statusError = 'Door status unavailable: $e';
+      });
+    } finally {
+      if (mounted) setState(() => _reading = false);
+    }
+  }
+
+  Future<void> _send(String action) async {
+    if (_sending || _reading) return;
+    setState(() {
+      _sending = true;
+      _feedback = 'Sending $action command…';
+    });
+    try {
+      await VestaService.instance.sendDoorCommand(action);
+      if (mounted) setState(() => _feedback = 'Door command accepted.');
+    } catch (e) {
+      if (mounted) setState(() => _feedback = 'Door command unconfirmed: $e');
+    } finally {
+      if (mounted) {
+        setState(() => _sending = false);
+        await _refresh();
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final enabled = !_reading && !_sending;
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
         child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                const Text(
-                  'Music Control',
-                  style: TextStyle(
-                    fontSize: 27,
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
-
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 12,
-                    vertical: 6,
-                  ),
-                  decoration: BoxDecoration(
-                    color:
-                        const Color(0xFF4CC9FF).withOpacity(0.12),
-                    borderRadius: BorderRadius.circular(20),
-                  ),
-                  child: const Text(
-                    'Mock Player',
-                    style: TextStyle(
-                      color: Color(0xFF4CC9FF),
-                      fontSize: 12,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-
-            const SizedBox(height: 35),
-
-            Container(
-              width: 250,
-              height: 250,
-              decoration: BoxDecoration(
-                color: const Color(0xFF111D2E),
-                borderRadius: BorderRadius.circular(25),
+            Text('Classroom Door', style: Theme.of(context).textTheme.titleMedium),
+            Text(_statusError ?? 'Door status: $_state'),
+            Wrap(spacing: 12, children: [
+              ElevatedButton(
+                onPressed: enabled && _state == 'closed' ? () => _send('open') : null,
+                child: const Text('Open Door'),
               ),
-              child: const Icon(
-                Icons.music_note,
-                size: 90,
-                color: Color(0xFF4CC9FF),
+              ElevatedButton(
+                onPressed: enabled && _state == 'open' ? () => _send('close') : null,
+                child: const Text('Close Door'),
               ),
-            ),
-
-            const SizedBox(height: 25),
-
-            const Text(
-              'Classroom Audio',
-              style: TextStyle(
-                fontSize: 21,
-                fontWeight: FontWeight.bold,
-              ),
-            ),
-
-            const SizedBox(height: 5),
-
-            const Text(
-              'VESTA Speaker',
-              style: TextStyle(
-                color: Colors.white54,
-              ),
-            ),
-
-            const SizedBox(height: 25),
-
-            Slider(
-              value: progress,
-              min: 0,
-              max: 100,
-              onChanged: (value) {
-                setState(() {
-                  progress = value;
-                });
-              },
-            ),
-
-            const SizedBox(height: 20),
-
-            Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                IconButton(
-                  iconSize: 42,
-                  onPressed: () {},
-                  icon: const Icon(
-                    Icons.skip_previous_rounded,
-                  ),
-                ),
-
-                const SizedBox(width: 20),
-
-                CircleAvatar(
-                  radius: 34,
-                  backgroundColor:
-                      const Color(0xFF4CC9FF),
-                  child: IconButton(
-                    iconSize: 38,
-                    color: const Color(0xFF071329),
-                    icon: Icon(
-                      isPlaying
-                          ? Icons.pause_rounded
-                          : Icons.play_arrow_rounded,
-                    ),
-                    onPressed: () {
-                      setState(() {
-                        isPlaying = !isPlaying;
-                      });
-                    },
-                  ),
-                ),
-
-                const SizedBox(width: 20),
-
-                IconButton(
-                  iconSize: 42,
-                  onPressed: () {},
-                  icon: const Icon(
-                    Icons.skip_next_rounded,
-                  ),
-                ),
-              ],
-            ),
-
-            const SizedBox(height: 30),
-
-            Container(
-              padding: const EdgeInsets.all(18),
-              decoration: BoxDecoration(
-                color: const Color(0xFF111D2E),
-                borderRadius: BorderRadius.circular(18),
-              ),
-              child: Column(
-                children: [
-                  Row(
-                    children: [
-                      const Icon(
-                        Icons.volume_up_outlined,
-                        color: Color(0xFF4CC9FF),
-                      ),
-
-                      const SizedBox(width: 10),
-
-                      const Text(
-                        'Volume',
-                        style: TextStyle(
-                          fontWeight: FontWeight.bold,
-                        ),
-                      ),
-
-                      const Spacer(),
-
-                      Text(
-                        '${volume.round()}%',
-                        style: const TextStyle(
-                          color: Color(0xFF4CC9FF),
-                        ),
-                      ),
-                    ],
-                  ),
-
-                  Slider(
-                    value: volume,
-                    min: 0,
-                    max: 100,
-                    onChanged: (value) {
-                      setState(() {
-                        volume = value;
-                      });
-                    },
-                  ),
-                ],
-              ),
-            ),
+            ]),
+            if (_feedback != null) Text(_feedback!),
           ],
         ),
       ),
+    );
+  }
+}
+
+class CurtainControlCard extends StatefulWidget {
+  const CurtainControlCard({super.key});
+
+  @override
+  State<CurtainControlCard> createState() => _CurtainControlCardState();
+}
+
+class _CurtainControlCardState extends State<CurtainControlCard> {
+  static const Color _blue = Color(0xFF4CC9FF);
+
+  bool _busy = false;
+  bool _refreshing = false;
+  bool _hasStatus = false;
+  String _state = 'unknown';
+  double? _position;
+  String? _feedback;
+  bool _feedbackIsError = false;
+  Timer? _pollTimer;
+
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_refreshStatus());
+    _pollTimer = Timer.periodic(const Duration(seconds: 5), (_) {
+      unawaited(_refreshStatus());
+    });
+  }
+
+  @override
+  void dispose() {
+    _pollTimer?.cancel();
+
+    super.dispose();
+  }
+
+  Future<void> _refreshStatus() async {
+    if (_refreshing || _busy) return;
+    setState(() => _refreshing = true);
+    try {
+      final status = await VestaService.instance.fetchCurtainStatus();
+      if (!mounted) return;
+      setState(() {
+        _state = status['state'] as String;
+        _position = status['position'] as double?;
+        _hasStatus = true;
+        if (_feedbackIsError) {
+          _feedback = null;
+          _feedbackIsError = false;
+        }
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _hasStatus = false;
+        _state = 'unknown';
+        _position = null;
+        _feedback = 'Curtain API unavailable: $e';
+        _feedbackIsError = true;
+      });
+    } finally {
+      if (mounted) setState(() => _refreshing = false);
+    }
+  }
+
+  Future<void> _sendAction(String action) async {
+    if (_busy || _refreshing || !_hasStatus) return;
+
+    setState(() {
+      _busy = true;
+      _feedback = 'Sending $action command...';
+      _feedbackIsError = false;
+    });
+    var accepted = false;
+    try {
+      await VestaService.instance.sendCurtainCommand(action);
+      accepted = true;
+      if (!mounted) return;
+      setState(() {
+        _feedback = '$action command accepted. Checking actual status...';
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _feedback = 'Could not confirm curtain command: $e';
+        _feedbackIsError = true;
+      });
+    } finally {
+      if (mounted) {
+        setState(() => _busy = false);
+        if (accepted) unawaited(_refreshStatus());
+      }
+    }
+  }
+
+  String get _statusLabel {
+    switch (_state) {
+      case 'open':
+      case 'opened':
+        return 'Open';
+      case 'closed':
+      case 'close':
+        return 'Closed';
+      case 'opening':
+        return 'Opening...';
+      case 'closing':
+        return 'Closing...';
+      case 'stopped':
+      case 'stop':
+        return 'Stopped';
+      default:
+        return _hasStatus ? _state : 'Unavailable';
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final isEnabled = _hasStatus && !_busy && !_refreshing;
+    final position = _position;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const Text(
+          'Curtain Control',
+          style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+        ),
+        const SizedBox(height: 12),
+        Container(
+          width: double.infinity,
+          padding: const EdgeInsets.all(16),
+          decoration: BoxDecoration(
+            color: const Color(0xFF111D2E),
+            borderRadius: BorderRadius.circular(18),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  const Icon(Icons.blinds_rounded, color: _blue, size: 28),
+                  const SizedBox(width: 12),
+                  const Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text('Classroom Curtain',
+                            style: TextStyle(fontWeight: FontWeight.bold)),
+                        SizedBox(height: 3),
+                        Text('Open, close, or stop',
+                            style: TextStyle(
+                                color: Colors.white54, fontSize: 12)),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 18),
+              Row(
+                children: [
+                  Icon(
+                    _hasStatus ? Icons.circle : Icons.error_outline,
+                    size: 12,
+                    color: _hasStatus ? Colors.greenAccent : Colors.orangeAccent,
+                  ),
+                  const SizedBox(width: 7),
+                  Expanded(
+                    child: Text('Status: $_statusLabel',
+                        style: const TextStyle(fontWeight: FontWeight.w600)),
+                  ),
+                  Text(position == null ? '--' : '${position.round()}%',
+                      style: const TextStyle(color: _blue)),
+                ],
+              ),
+              const SizedBox(height: 12),
+              if (position != null) LinearProgressIndicator(
+                value: position / 100,
+                backgroundColor: Colors.white12,
+                minHeight: 7,
+                color: _blue,
+                borderRadius: BorderRadius.circular(8),
+              ),
+              const SizedBox(height: 8),
+              if (_refreshing || _busy) ...[
+                const SizedBox(height: 12),
+                const LinearProgressIndicator(minHeight: 2),
+              ],
+              const SizedBox(height: 20),
+              Row(
+                children: [
+                  Expanded(
+                    child: ElevatedButton.icon(
+                      onPressed: isEnabled ? () => _sendAction('open') : null,
+                      icon: const Icon(Icons.keyboard_arrow_up),
+                      label: const Text('Open'),
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: ElevatedButton.icon(
+                      onPressed: isEnabled ? () => _sendAction('close') : null,
+                      icon: const Icon(Icons.keyboard_arrow_down),
+                      label: const Text('Close'),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 9),
+              SizedBox(
+                width: double.infinity,
+                child: OutlinedButton.icon(
+                  onPressed: isEnabled ? () => _sendAction('stop') : null,
+                  icon: const Icon(Icons.stop_circle_outlined),
+                  label: const Text('Stop'),
+                ),
+              ),
+              if (_feedback != null) ...[
+                const SizedBox(height: 12),
+                Text(
+                  _feedback!,
+                  style: TextStyle(
+                    fontSize: 12,
+                    color: _feedbackIsError
+                        ? Colors.redAccent
+                        : Colors.white70,
+                  ),
+                ),
+              ],
+              if (!_hasStatus) ...[
+                const SizedBox(height: 8),
+                TextButton.icon(
+                  onPressed: _refreshing ? null : _refreshStatus,
+                  icon: const Icon(Icons.refresh, size: 18),
+                  label: const Text('Retry status'),
+                ),
+              ],
+            ],
+          ),
+        ),
+      ],
     );
   }
 }
@@ -1136,17 +1368,20 @@ class SensorScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return SafeArea(
+    final service = VestaService.instance;
+    return AnimatedBuilder(
+      animation: service,
+      builder: (context, _) => SafeArea(
       child: SingleChildScrollView(
         padding: const EdgeInsets.all(20),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Row(
+            Row(
               mainAxisAlignment:
                   MainAxisAlignment.spaceBetween,
               children: [
-                Column(
+                const Column(
                   crossAxisAlignment:
                       CrossAxisAlignment.start,
                   children: [
@@ -1168,11 +1403,17 @@ class SensorScreen extends StatelessWidget {
                 ),
 
                 Chip(
-                  label: Text('Mock Data'),
+                  label: Text(service.connected ? 'API Connected' : 'Offline'),
                 ),
               ],
             ),
 
+            const SizedBox(height: 8),
+            if (service.connected && service.simulationMode)
+              const Text(
+                'REPLAY MODE · Simulated sensor readings',
+                style: TextStyle(fontSize: 11, color: Colors.amberAccent),
+              ),
             const SizedBox(height: 25),
 
             Row(
@@ -1181,7 +1422,7 @@ class SensorScreen extends StatelessWidget {
                   child: _sensorCard(
                     Icons.thermostat,
                     'Temperature',
-                    '24°C',
+                    sensorDisplay(service, 'temperature', '°C'),
                   ),
                 ),
                 const SizedBox(width: 12),
@@ -1189,72 +1430,19 @@ class SensorScreen extends StatelessWidget {
                   child: _sensorCard(
                     Icons.water_drop,
                     'Humidity',
-                    '52%',
+                    sensorDisplay(service, 'humidity', '%'),
                   ),
                 ),
               ],
             ),
 
+            const SizedBox(height: 30),
+
+            const Text('Safety Sensors',
+                style: TextStyle(fontSize: 19, fontWeight: FontWeight.bold)),
             const SizedBox(height: 12),
-
-            Row(
-              children: [
-                Expanded(
-                  child: _sensorCard(
-                    Icons.light_mode,
-                    'Light Level',
-                    '420 lux',
-                  ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: _sensorCard(
-                    Icons.people,
-                    'Students',
-                    '23',
-                  ),
-                ),
-              ],
-            ),
-
-            const SizedBox(height: 30),
-
-            const Text(
-              'Occupancy Zones',
-              style: TextStyle(
-                fontSize: 19,
-                fontWeight: FontWeight.bold,
-              ),
-            ),
-
-            const SizedBox(height: 15),
-
-            Row(
-              children: [
-                Expanded(
-                  child: _zoneCard(
-                    'LEFT',
-                    '7',
-                  ),
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: _zoneCard(
-                    'CENTER',
-                    '10',
-                  ),
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: _zoneCard(
-                    'RIGHT',
-                    '6',
-                  ),
-                ),
-              ],
-            ),
-
-            const SizedBox(height: 30),
+            _SafetyReadings(key: ValueKey('${service.ip}:${service.port}/${service.apiKey.hashCode}')),
+            const SizedBox(height: 24),
 
             Container(
               padding: const EdgeInsets.all(18),
@@ -1262,20 +1450,19 @@ class SensorScreen extends StatelessWidget {
                 color: const Color(0xFF111D2E),
                 borderRadius: BorderRadius.circular(18),
               ),
-              child: const Row(
+              child: Row(
                 children: [
-                  Icon(
-                    Icons.info_outline,
-                    color: Color(0xFF4CC9FF),
-                  ),
-                  SizedBox(width: 12),
+                  const Icon(Icons.info_outline, color: Color(0xFF4CC9FF)),
+                  const SizedBox(width: 12),
                   Expanded(
                     child: Text(
-                      'Hellooooooo guyss i needd android phoneee huhuhuhuhuhuhuhuhuhuhuhuh '
-                      'Live values will be received from the Raspberry Pi through the REST API.',
-                      style: TextStyle(
-                        color: Colors.white70,
-                      ),
+                      service.connected
+                          ? 'Temperature and humidity come from /sensors. '
+                            'Unavailable data appears as --. '
+                            'Replay mode uses simulated sensor values.'
+                          : 'Backend offline or not configured. '
+                            'Set the laptop or Raspberry Pi address in Settings.',
+                      style: const TextStyle(color: Colors.white70),
                     ),
                   ),
                 ],
@@ -1283,6 +1470,7 @@ class SensorScreen extends StatelessWidget {
             ),
           ],
         ),
+      ),
       ),
     );
   }
@@ -1327,45 +1515,114 @@ class SensorScreen extends StatelessWidget {
     );
   }
 
-  Widget _zoneCard(
-    String zone,
-    String count,
-  ) {
-    return Container(
-      padding:
-          const EdgeInsets.symmetric(
-        vertical: 20,
-      ),
-      decoration: BoxDecoration(
+}
+
+class _SafetyReadings extends StatefulWidget {
+  const _SafetyReadings({required super.key});
+
+  @override
+  State<_SafetyReadings> createState() => _SafetyReadingsState();
+}
+
+class _SafetyReadingsState extends State<_SafetyReadings> {
+  Map<String, dynamic>? _sample;
+  final _elapsed = Stopwatch();
+  Timer? _timer;
+  bool _busy = false;
+  bool _failed = false;
+  int _ticks = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_refresh());
+    _timer = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (_sample != null) setState(() {});
+      if (++_ticks % 2 == 0) unawaited(_refresh());
+    });
+  }
+
+  Future<void> _refresh() async {
+    if (_busy || VestaService.instance.ip.isEmpty) return;
+    _busy = true;
+    final requestTime = Stopwatch()..start();
+    try {
+      final data = await VestaService.instance.fetchSafetyStatus();
+      if (!mounted) return;
+      setState(() {
+        _sample = data;
+        _elapsed.reset();
+        _elapsed.start();
+        _ageAtReceipt = (data['age_seconds'] is num)
+            ? (data['age_seconds'] as num).toDouble() + requestTime.elapsedMilliseconds / 1000
+            : double.nan;
+        _failed = false;
+      });
+    } catch (_) {
+      if (mounted) setState(() => _failed = true);
+    } finally {
+      _busy = false;
+    }
+  }
+
+  double _ageAtReceipt = double.nan;
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final data = _sample;
+    final age = _ageAtReceipt + _elapsed.elapsedMilliseconds / 1000;
+    final fresh = !_failed && data?['device_status'] == 'online' &&
+        data?['stale'] == false && age.isFinite && age >= 0 && age < 5;
+    String? notice;
+    if (_failed) {
+      notice = 'Safety API unavailable';
+    } else if (data == null) {
+      notice = 'Waiting for data';
+    } else if (data['device_status'] == 'offline' || age >= 15) {
+      notice = 'Safety device offline';
+    } else if (!fresh) {
+      notice = 'No fresh reading';
+    } else if (data['alarm'] == true) {
+      notice = 'Safety alarm active';
+    }
+
+    final sensors = data?['sensors'];
+    Widget card(String key, String title, IconData icon) {
+      final entry = sensors is Map ? sensors[key] : null;
+      final value = entry is Map ? entry['value'] : null;
+      final valid = entry is Map && entry['unit'] == 'adc_count' &&
+          value is int && value >= 0 && value <= 4095;
+      var status = 'Unknown';
+      if (fresh && key != 'water' && data?['gas_ready'] == false) {
+        status = 'Warming up';
+      } else if (fresh && valid && (key == 'water' || data?['gas_ready'] == true)) {
+        if (entry['status'] == 'detected') status = 'Detected';
+        if (entry['status'] == 'clear') status = 'Clear';
+      }
+      final color = status == 'Detected' ? Colors.redAccent
+          : status == 'Clear' ? Colors.greenAccent : Colors.amberAccent;
+      return Card(
         color: const Color(0xFF111D2E),
-        borderRadius: BorderRadius.circular(15),
-      ),
-      child: Column(
-        children: [
-          Text(
-            zone,
-            style: const TextStyle(
-              color: Colors.white54,
-              fontSize: 11,
-            ),
-          ),
-          const SizedBox(height: 6),
-          Text(
-            count,
-            style: const TextStyle(
-              fontSize: 25,
-              fontWeight: FontWeight.bold,
-            ),
-          ),
-          const Text(
-            'Students',
-            style: TextStyle(
-              color: Colors.white38,
-              fontSize: 10,
-            ),
-          ),
-        ],
-      ),
-    );
+        child: ListTile(
+          leading: Icon(icon, color: color),
+          title: Text(title),
+          subtitle: Text(status, style: TextStyle(color: color)),
+          trailing: Text(fresh && valid ? '$value ADC' : '—'),
+        ),
+      );
+    }
+
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      if (notice != null) Text(notice),
+      card('water', 'Water Leak', Icons.water_drop_outlined),
+      card('fumes', 'Fumes (MQ-2)', Icons.air),
+      card('gas', 'Gas (MQ-4)', Icons.sensors),
+    ]);
   }
 }
