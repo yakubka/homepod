@@ -24,12 +24,12 @@ Every decision it makes is recorded with the inputs that caused it, so the room 
 | Package layout, prototype ported | Working | Yokubjon, V-14 |
 | Device drivers, GPIO, I2C, camera, ring, display | Carried over from the prototype, simulated, not validated on the board | Yersultan |
 | Student counting and zone calibration | The detector counts, the professor zone is not calibrated yet | Ripon, V-61, V-62 |
-| REST API | Eleven endpoints on the standard library, to be rebuilt against the contract | Azimjon, V-42 |
+| REST API | Eleven endpoints on the standard library, to be rebuilt against the contract | sufi, V-42 |
 | Interface contract, event bus, model runtime | Not started | Javohir, V-01 to V-03 |
 | Virtual classroom simulator | Not started | Azimjon, V-40 |
 | Voice pipeline, VAD, speech to text, intent | Separate repository, audio and wake word only | Fatima, V-20 to V-26 |
 | Text to speech, announcements, persistence | Not started | Shakhboz, V-30 to V-34 |
-| Flutter application | Not started | Sufi, V-50 to V-56 |
+| Flutter application | finished | Sufi, V-50 to V-56 |
 | Air conditioner control | Built and switched off behind `climate.enabled` | Yokubjon, V-11 |
 
 ## Layout
